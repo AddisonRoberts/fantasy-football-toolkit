@@ -1,0 +1,20 @@
+description = "Lineup, waivers and injuries for one league and week."
+prompt = """
+Weekly lineup for: {{args}} (league slug, then week number).
+
+Read AGENTS.md, leagues/<slug>.md, docs/weekly-cycle.md and docs/platform-gotchas.md.
+Run `./ff week <slug> --week <N> --all`.
+
+Report:
+- The lineup as a table (slot, player, projection, kickoff), and the deadline: the
+  earliest kickoff among my starters.
+- Close calls (under ~1.5 points) as coin flips with a tiebreaker.
+- Injuries: anything Out/Doubtful, and any early-week Out as provisional until the final
+  injury report.
+- Waiver or free-agent upgrades, saying whether each is an instant add or a claim.
+- Any rule the projections can't score that affects a choice.
+- Sources and pull times.
+
+If this is an ESPN league and a starter's game already kicked off, ask me where he is
+before trusting the lineup, then use `--started`.
+"""

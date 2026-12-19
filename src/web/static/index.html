@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draft Board</title>
+<style>
+  /* Design goal: one glance, 60-second clock. Hierarchy is clock state -> what to take
+     -> the board -> context. Text is system sans for scannability; monospace is reserved
+     for NUMBERS only, so columns align and the eye lands on magnitude. */
+  :root{
+    --bg:#0d1017; --sunk:#090b11; --panel:#151a23; --raise:#1c222d; --line:#252c38;
+    --fg:#e8eef6; --mid:#9aa7b8; --dim:#6b7787;
+    --accent:#5aa2ff; --good:#42c76a; --warn:#e0a32e; --bad:#f2544b; --hot:#ff8a3d;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);
+            font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+  button,select,input{font:inherit;color:var(--fg);background:var(--raise);
+    border:1px solid var(--line);border-radius:7px;padding:7px 11px}
+  button{cursor:pointer;transition:border-color .12s,background .12s}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#06131f;font-weight:650}
+  button.ghost{background:transparent}
+  input{min-width:250px}
+  input::placeholder{color:var(--dim)}
+
+  /* ---------- top bar: thin, and setup hides once a session is live ---------- */
+  .bar{position:sticky;top:0;z-index:20;background:rgba(13,16,23,.92);
+       backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:9px 16px}
+  .bar .in{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:1500px;margin:0 auto}
+  .crumb{display:flex;gap:9px;align-items:center;font-weight:600}
+  .crumb .sep{color:var(--dim);font-weight:400}
+  .spacer{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;
+        font-size:12px;border:1px solid var(--line);background:var(--raise);color:var(--mid);
+        white-space:nowrap}
+  .chip.need{border-color:#5a4a1c;background:#241d0d;color:#e8c264}
+  .chip.hot{border-color:#6a3417;background:#2a1409;color:var(--hot)}
+  .chip.ok{border-color:#1e4a2c;background:#0e2416;color:var(--good)}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .seg button{border:0;border-radius:0;background:transparent;padding:7px 12px;color:var(--mid)}
+  .seg button.on{background:var(--accent);color:#06131f;font-weight:650}
+  #setup{display:none;padding:11px 16px 3px;border-top:1px solid var(--line);margin-top:9px}
+  #setup.open{display:block}
+
+  /* ---------- layout ---------- */
+  main{max-width:1500px;margin:0 auto;padding:16px;
+       display:grid;gap:16px;grid-template-columns:minmax(0,1fr) 350px}
+  @media(max-width:1080px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card+.card{margin-top:16px}
+  .card h2{margin:0 0 11px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+           color:var(--dim);font-weight:700}
+
+  /* ---------- hero: the single most important bit of state ---------- */
+  .hero{border-radius:14px;padding:18px 20px;border:1px solid var(--line);
+        background:linear-gradient(180deg,var(--raise),var(--panel));
+        display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .hero.mine{border-color:#2c6b42;
+             background:linear-gradient(180deg,#12301e,#0e2417);
+             box-shadow:0 0 0 1px #2c6b42,0 8px 34px -14px #42c76a}
+  .hero .big{font-size:27px;font-weight:750;letter-spacing:-.02em;line-height:1.1}
+  .hero.mine .big{color:var(--good)}
+  .hero .meta{color:var(--mid);font-size:13px;margin-top:3px}
+  .hero .needs{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+
+  /* ---------- the pick ---------- */
+  .top{display:flex;gap:14px;align-items:flex-start;padding:13px 14px;border-radius:11px;
+       background:linear-gradient(90deg,rgba(90,162,255,.10),transparent 65%);
+       border:1px solid #27405f}
+  .top .rank{width:26px;height:26px;flex:0 0 auto;border-radius:7px;background:var(--accent);
+             color:#06131f;font-weight:750;display:grid;place-items:center;font-size:14px}
+  .top .body{min-width:0;flex:1}
+  .top .nm{font-size:17px;font-weight:700;letter-spacing:-.01em}
+  .top .why{color:var(--mid);font-size:13px;margin-top:2px}
+  .top .nums{display:flex;gap:14px;align-items:baseline;flex:0 0 auto}
+  .top .nums b{font-family:var(--mono);font-size:17px;font-weight:700}
+  .alt{display:flex;gap:10px;align-items:baseline;padding:7px 10px;border-radius:8px}
+  .alt:hover{background:var(--raise)}
+  .alt .n{width:26px;text-align:center;color:var(--dim);font-family:var(--mono);font-size:12px}
+  .alt .nm{font-weight:600;min-width:150px}
+  .alt .why{color:var(--dim);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;
+            white-space:nowrap;flex:1;min-width:0}
+
+  /* ---------- tables ---------- */
+  table{width:100%;border-collapse:collapse}
+  th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;
+     color:var(--dim);font-weight:700;padding:0 7px 6px;border-bottom:1px solid var(--line)}
+  td{padding:6px 7px;border-bottom:1px solid #1a2029;white-space:nowrap}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:var(--raise)}
+  .pos{display:inline-block;min-width:32px;text-align:center;padding:1px 6px;border-radius:5px;
+       font-size:11px;font-weight:700;background:var(--raise);color:var(--mid);
+       border:1px solid var(--line)}
+  .pos.RB{color:#7fd1a0;border-color:#28503a} .pos.WR{color:#8ab6ff;border-color:#2a4468}
+  .pos.TE{color:#e0a3ff;border-color:#4a2f5c} .pos.QB{color:#ffc46b;border-color:#5c4520}
+  .pos.K,.pos.DEF{color:var(--dim)}
+  .nm{font-weight:600}
+  .tm{color:var(--dim);font-size:12px;margin-left:5px}
+  /* Secondary columns are dimmed on purpose: under a clock the eye should land on the
+     name and the one number that ranks it, not on eight equally-loud figures. */
+  .sec{color:var(--dim);font-size:12.5px}
+  .good{color:var(--good)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+  .up{color:var(--hot);font-weight:700}
+
+  /* ---------- banners ---------- */
+  .note{padding:10px 13px;border-radius:10px;font-size:13px;margin-bottom:14px;
+        border:1px solid var(--line);background:var(--raise);color:var(--mid)}
+  .note.warn{border-color:#5a4a1c;background:#221c0c;color:#eccd7c}
+  .note.bad{border-color:#5c2420;background:#241110;color:#ffa9a3}
+
+  /* ---------- sources drawer ---------- */
+  #srcWrap{max-width:1500px;margin:0 auto;padding:0 16px 28px}
+  #srcBody{display:none}
+  #srcBody.open{display:block}
+  .srow{display:flex;gap:12px;align-items:center;padding:6px 0;border-bottom:1px solid #1a2029}
+  .srow:last-child{border-bottom:0}
+  .srow .k{width:86px;flex:0 0 auto;font-size:11px;text-transform:uppercase;
+           letter-spacing:.06em;color:var(--dim)}
+  .srow .n{font-weight:600;min-width:150px}
+  .srow .d{color:var(--dim);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;
+           white-space:nowrap;flex:1;min-width:0}
+  .srow .a{font-family:var(--mono);font-size:12px;color:var(--mid)}
+
+  th.sortable{cursor:pointer;user-select:none}
+  th.sortable:hover{color:var(--fg)}
+  th.sorted{color:var(--accent)}
+  th.sorted::after{content:" ▾";font-size:9px}
+  .empty{color:var(--dim);padding:20px;text-align:center;font-size:13px}
+  #toast{position:fixed;right:18px;bottom:18px;z-index:60;background:var(--raise);
+         border:1px solid var(--line);padding:10px 15px;border-radius:9px;
+         box-shadow:0 12px 34px -12px #000;opacity:0;transform:translateY(6px);
+         transition:opacity .2s,transform .2s;pointer-events:none;font-size:13px}
+  #toast.show{opacity:1;transform:none}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="in">
+    <div class="crumb">
+      <span id="cLeague">Draft Board</span>
+      <span class="sep">·</span><span id="cSlot" class="chip">—</span>
+      <span id="cMode" class="chip">—</span>
+    </div>
+    <span id="cPicks" class="chip">—</span>
+    <div class="spacer"></div>
+    <span id="live" class="chip ok" title="connection to the board">● live</span>
+    <button id="refresh" class="ghost" title="Recompute everything from scratch">⟳ Refresh</button>
+    <button id="tSrc" class="ghost">Sources</button>
+    <button id="tSetup" class="ghost">⚙ Setup</button>
+  </div>
+  <div id="setup" class="open">
+    <div class="in" style="padding-bottom:9px">
+      <select id="league"></select>
+      <label class="chip">slot
+        <input id="slot" type="number" min="1" max="14" style="min-width:56px;width:56px;
+               padding:2px 6px;border:0;background:transparent"></label>
+      <div class="seg">
+        <button id="mSleeper" class="on">Sleeper link</button>
+        <button id="mEspn">Copy mode</button>
+      </div>
+      <input id="url" placeholder="paste Sleeper draft URL…">
+      <button class="primary" id="start">Start</button>
+      <button id="tAdd" class="ghost">+ Add league</button>
+      <span id="status" class="sec"></span>
+    </div>
+    <div id="addBox" style="display:none;padding:2px 0 10px">
+      <div class="in" style="padding:0 0 8px">
+        <div class="seg">
+          <button id="pSleeper" class="on">From a Sleeper link</button>
+          <button id="pManual">Enter scoring by hand</button>
+        </div>
+      </div>
+      <div id="addSleeper" class="in" style="padding:0 0 6px">
+        <input id="addUrl" placeholder="https://sleeper.com/leagues/…" style="min-width:340px">
+        <input id="addUser" placeholder="your Sleeper username (finds your slot)" style="min-width:250px">
+        <button class="primary" id="addGo">Derive</button>
+      </div>
+      <div id="addManual" style="display:none;padding:0 0 6px">
+        <div class="note" style="margin-bottom:9px">
+          For ESPN, Yahoo or anything this tool can't read. A preset is a
+          <b>starting point, not an answer</b> — PPR / Half / Standard differ in one
+          setting, and the ones that decide drafts are below it.
+        </div>
+        <div class="in" style="padding:0 0 8px">
+          <input id="mName" placeholder="league name" style="min-width:230px">
+          <label class="chip">teams <input id="mTeams" type="number" min="2" max="32"
+                 value="10" style="min-width:52px;width:52px;padding:2px 6px;border:0;background:transparent"></label>
+          <label class="chip">your slot <input id="mSlot" type="number" min="1" max="32"
+                 style="min-width:52px;width:52px;padding:2px 6px;border:0;background:transparent"></label>
+        </div>
+        <div class="in" style="padding:0 0 8px">
+          <span class="sec">reception</span>
+          <div class="seg" id="mRec">
+            <button data-v="ppr" class="on">Full PPR</button>
+            <button data-v="half">Half PPR</button>
+            <button data-v="standard">Standard</button>
+          </div>
+        </div>
+        <div id="mOpts" class="in" style="padding:0 0 8px;gap:14px"></div>
+        <div class="in" style="padding:0 0 8px">
+          <label class="sec" style="flex:1;min-width:320px">starting roster + bench
+            <input id="mRoster" style="width:100%;margin-top:3px"
+                   value="QB RB RB WR WR TE FLEX K DEF BN BN BN BN BN BN"></label>
+        </div>
+        <div class="in" style="padding:0">
+          <button class="primary" id="mGo">Create league</button>
+        </div>
+      </div>
+      <div id="addMsg" class="sec"></div>
+    </div>
+    <div id="myLeagues" class="in" style="padding:0 0 8px;gap:6px"></div>
+  </div>
+</div>
+
+<main>
+  <div>
+    <div id="banners"></div>
+
+    <div id="hero" class="hero">
+      <div>
+        <div class="big" id="clock">Ready</div>
+        <div class="meta" id="sub">pick a league and start</div>
+      </div>
+      <div class="needs" id="needs"></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Take</h2>
+      <div id="sugs"><div class="empty">no session yet</div></div>
+    </div>
+
+    <div class="card" id="valueCard" style="display:none">
+      <h2>Value on the board</h2>
+      <div id="posEdge"></div>
+      <div id="falling" style="margin-top:8px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Best available</h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr id="availHead"></tr></thead>
+          <tbody id="avail"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Cost of waiting</h2>
+      <table><tbody id="vona"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Scarcity</h2>
+      <div id="tiers" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      <div id="runs" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px"></div>
+    </div>
+    <div class="card">
+      <h2>High-ceiling fliers</h2>
+      <div id="fliers"><div class="empty">appears once your starters are set</div></div>
+    </div>
+    <div class="card">
+      <h2>Your roster <span id="ltot" class="sec"></span></h2>
+      <table><tbody id="mine"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Last picks</h2>
+      <table><tbody id="recent"></tbody></table>
+    </div>
+  </div>
+</main>
+
+<div id="srcWrap">
+  <div class="card">
+    <h2 style="margin:0">Where these numbers come from</h2>
+    <div id="srcBody">
+      <div id="srcHow" class="note" style="margin-top:10px"></div>
+      <div id="importBox" style="margin-bottom:12px">
+        <input type="file" id="fileIn" accept=".csv" style="min-width:0">
+        <button class="primary" id="importGo">Import ranking</button>
+        <span id="importMsg" class="sec"></span>
+        <div id="mapBox" style="display:none;margin-top:10px;padding:11px;
+             border:1px solid var(--line);border-radius:9px;background:var(--raise)">
+          <div class="sec" style="margin-bottom:8px">
+            This file isn't a format I recognise. Tell me which columns to read and I'll
+            convert it — <b>rank</b> and <b>player name</b> are required.
+          </div>
+          <div id="mapFields" style="display:flex;gap:10px;flex-wrap:wrap"></div>
+          <div style="margin-top:9px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <input id="mapLabel" placeholder="name this source (e.g. Uncle Rico)"
+                   style="min-width:230px">
+            <button class="primary" id="mapGo">Convert &amp; import</button>
+          </div>
+          <div id="mapPreview" class="sec" style="margin-top:9px;overflow-x:auto"></div>
+        </div>
+      </div>
+      <div id="fileList" style="margin-bottom:12px"></div>
+      <div id="srcList"></div>
+      <div id="srcUnscored" class="sec" style="margin-top:11px"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let MODE="sleeper", LEAGUES=[], SRC_OPEN=false, SETUP_TOUCHED=false, RANK_SRC=[];
+let SORT="vor", LAST_AVAIL=[];
+
+// Every sortable column: how to pull the value, and which direction is "better".
+// Ranks and ADP are ascending (1 is best); VOR, upside and tier-scarcity are not.
+function sortSpec(){
+  const spec={
+    vor:   {get:p=>p.vor,   dir:-1},
+    adp:   {get:p=>p.adp,   dir: 1},
+    tier:  {get:p=>p.tier,  dir: 1},
+    bye:   {get:p=>p.bye,   dir: 1},
+    injury:{get:p=>p.injury,dir: 1},
+    cv:    {get:p=>p.cv,    dir: 1},
+    upside:{get:p=>p.upside,dir:-1},
+    spread:{get:p=>p.spread,dir:-1},
+  };
+  RANK_SRC.forEach(n=>{ spec["src:"+n]={get:p=>(p.ranks||{})[n], dir:1}; });
+  return spec;
+}
+
+function sortAvail(list){
+  const sp=sortSpec()[SORT] || sortSpec().vor;
+  return list.slice().sort((a,b)=>{
+    const x=sp.get(a), y=sp.get(b);
+    // Missing values always sink, whichever direction we are sorting.
+    if(x==null && y==null) return 0;
+    if(x==null) return 1;
+    if(y==null) return -1;
+    return (x-y)*sp.dir;
+  }).slice(0,40);
+}
+
+function setSort(k){
+  SORT=k;
+  render(LAST_STATE);   // re-render from the last payload; no server round-trip
+}
+
+// Ranking sources get short column headers. Full name stays in the tooltip.
+function shortSrc(n){
+  return n.replace(/FantasyPros ECR/i,"ECR").replace(/Winks \+ Norris/i,"W+N")
+          .replace(/^FP /,"").replace(/^custom:/,"").slice(0,7);
+}
+
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");
+  clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove("show"),2400);}
+function rankLine(p){
+  const r=p.ranks||{};
+  const parts=RANK_SRC.filter(n=>r[n]!=null).map(n=>`${esc(shortSrc(n))} ${r[n]}`);
+  if(!parts.length) return "";
+  // A wide spread is the point of keeping sources separate, so make it visible.
+  const flag = (p.spread>=25) ? ` <span class="up">split ${p.spread}</span>` : "";
+  return parts.join(" · ")+flag;
+}
+
+const f1 = v => (v===null||v===undefined) ? "—" : Number(v).toFixed(1);
+const esc = s => String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+$("#tSetup").onclick = () => { SETUP_TOUCHED=true; $("#setup").classList.toggle("open"); };
+$("#tAdd").onclick = () => {
+  const b=$("#addBox"); b.style.display = b.style.display==="none" ? "flex" : "none";
+};
+
+let M_REC="ppr", M_OPTS={};
+$("#pSleeper").onclick = () => { $("#pSleeper").classList.add("on");
+  $("#pManual").classList.remove("on"); $("#addSleeper").style.display="flex";
+  $("#addManual").style.display="none"; };
+$("#pManual").onclick = async () => { $("#pManual").classList.add("on");
+  $("#pSleeper").classList.remove("on"); $("#addSleeper").style.display="none";
+  $("#addManual").style.display="block"; await loadPresetOpts(); };
+
+document.querySelectorAll("#mRec button").forEach(b=>b.onclick=()=>{
+  M_REC=b.dataset.v;
+  document.querySelectorAll("#mRec button").forEach(x=>x.classList.toggle("on",x===b));
+});
+
+async function loadPresetOpts(){
+  if($("#mOpts").dataset.loaded) return;
+  const j=await (await fetch("/api/scoring/presets")).json();
+  $("#mOpts").innerHTML=(j.options||[]).map(o=>`
+    <label class="sec" title="${esc(o.note||"")}">${esc(o.label)}
+      <br><select id="opt_${esc(o.id)}" style="min-width:120px">
+        ${(o.choices||[]).map(c=>`<option value="${c}"${c===o.default?" selected":""}>${c}</option>`).join("")}
+      </select></label>`).join("");
+  (j.options||[]).forEach(o=>{ M_OPTS[o.id]=o.default; });
+  $("#mOpts").dataset.loaded="1";
+}
+
+$("#mGo").onclick = async () => {
+  const opts={};
+  document.querySelectorAll("[id^=opt_]").forEach(el=>{
+    opts[el.id.replace("opt_","")]=Number(el.value);
+  });
+  const body={name:$("#mName").value.trim(), teams:Number($("#mTeams").value)||10,
+              slot:Number($("#mSlot").value)||null, reception:M_REC, options:opts,
+              roster_positions:$("#mRoster").value};
+  $("#addMsg").textContent="building…";
+  const r=await fetch("/api/leagues/add-manual",{method:"POST",
+    headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+  const j=await r.json();
+  if(!r.ok){ $("#addMsg").textContent=""; toast("Error: "+(j.detail||"").slice(0,150)); return; }
+  $("#addMsg").innerHTML=`<b>${esc(j.name)}</b> — ${j.teams} teams, ${j.rounds} rounds, `
+    + `${j.rule_count} scoring rules<br><span class="warn">Entered by hand — verify against `
+    + `your league settings page.</span>`;
+  LEAGUES=j.leagues;
+  $("#league").innerHTML=LEAGUES.map(l=>`<option value="${l.slug}">${esc(l.name)}</option>`).join("");
+  $("#league").value=j.slug;
+  renderMyLeagues(); toast(`created ${j.name}`);
+};
+
+$("#addGo").onclick = async () => {
+  const url=$("#addUrl").value.trim();
+  if(!url){ toast("paste a Sleeper league URL"); return; }
+  $("#addMsg").textContent="reading Sleeper…";
+  const r=await fetch("/api/leagues/add",{method:"POST",
+    headers:{"content-type":"application/json"},
+    body:JSON.stringify({url, username:$("#addUser").value.trim()})});
+  const j=await r.json();
+  if(!r.ok){ $("#addMsg").textContent=""; toast("Error: "+(j.detail||"").slice(0,140)); return; }
+  // Say what was derived rather than just "added" — the roster and slot are the two
+  // things a user needs to eyeball before trusting a board built from them.
+  $("#addMsg").innerHTML =
+    `<b>${esc(j.name)}</b> — ${j.teams} teams, ${j.rounds||"?"} rounds`
+    + (j.slot?`, your slot <b>${j.slot}</b>`:`, <span class="warn">slot unknown — set it above</span>`)
+    + `<br><span class="sec">${esc((j.roster||[]).join(" "))}</span>`
+    + (j.note?`<br><span class="warn">${esc(j.note)}</span>`:"");
+  LEAGUES=j.leagues;
+  $("#league").innerHTML=LEAGUES.map(l=>`<option value="${l.slug}">${esc(l.name)}</option>`).join("");
+  $("#league").value=j.slug;
+  if(j.slot) $("#slot").value=j.slot;
+  renderMyLeagues();
+  toast(`added ${j.name}`);
+};
+
+function renderMyLeagues(){
+  const mine=LEAGUES.filter(l=>l.removable);
+  $("#myLeagues").innerHTML = mine.length
+    ? `<span class="sec">added by you:</span> ` + mine.map(l=>
+        `<span class="chip">${esc(l.name)}
+           <button data-slug="${esc(l.slug)}" class="rm" title="remove"
+                   style="border:0;background:transparent;padding:0 0 0 4px;color:var(--dim)">×</button>
+         </span>`).join("")
+    : "";
+  document.querySelectorAll(".rm").forEach(b=>b.onclick=async()=>{
+    const j=await (await fetch("/api/leagues/"+b.dataset.slug,{method:"DELETE"})).json();
+    LEAGUES=j.leagues;
+    $("#league").innerHTML=LEAGUES.map(l=>`<option value="${l.slug}">${esc(l.name)}</option>`).join("");
+    renderMyLeagues(); toast("removed");
+  });
+}
+$("#tSrc").onclick = async () => {
+  SRC_OPEN = !SRC_OPEN;
+  $("#srcBody").classList.toggle("open", SRC_OPEN);
+  if(SRC_OPEN){
+    refreshSources(); renderFiles();
+    // The panel sits below a long board; toggling it with no scroll looked like nothing
+    // happened, which is why it read as "there is no sources screen".
+    $("#srcWrap").scrollIntoView({behavior:"smooth", block:"start"});
+  }
+};
+$("#mSleeper").onclick=()=>setMode("sleeper");
+$("#mEspn").onclick=()=>setMode("espn");
+function setMode(m){
+  MODE=m;
+  $("#mSleeper").classList.toggle("on",m==="sleeper");
+  $("#mEspn").classList.toggle("on",m==="espn");
+  $("#url").style.display = m==="sleeper" ? "" : "none";
+}
+$("#league").onchange = () => {
+  const l=LEAGUES.find(x=>x.slug===$("#league").value);
+  if(l&&l.slot) $("#slot").value=l.slot;
+  if(l&&l.platform==="espn") setMode("espn");
+};
+$("#start").onclick = async () => {
+  const b={league:$("#league").value,slot:Number($("#slot").value)||null,mode:MODE};
+  if(MODE==="sleeper") b.draft_url=$("#url").value;
+  const r=await fetch("/api/session",{method:"POST",
+    headers:{"content-type":"application/json"},body:JSON.stringify(b)});
+  if(!r.ok){toast("Error: "+(await r.text()).slice(0,110));return;}
+  render(await r.json()); $("#setup").classList.remove("open"); toast("Session started");
+};
+$("#refresh").onclick = async () => {
+  const j = await (await fetch("/api/refresh",{method:"POST"})).json();
+  render(j);
+  toast(j.refreshed || "Recomputed from scratch");
+};
+document.addEventListener("paste", async e=>{
+  if(MODE!=="espn") return;
+  const t=(e.clipboardData||window.clipboardData).getData("text");
+  if(!t||!t.trim()) return;
+  const j=await (await fetch("/api/feed",{method:"POST",body:t})).json();
+  toast(j.ok?`read ${j.picks} picks`:`ignored — ${j.reason}`);
+});
+
+let PENDING_FILE=null;
+
+async function renderFiles(){
+  const j=await (await fetch("/api/sources/files")).json();
+  $("#fileList").innerHTML = (j.files||[]).length
+    ? `<div class="sec" style="margin-bottom:6px">Files in ${esc(j.dir)}:</div>`
+      + (j.files||[]).map(f=>`
+        <div class="srow">
+          <span class="n" style="min-width:0;flex:1">${esc(f.name)}</span>
+          <span class="a">${(f.bytes/1024).toFixed(0)}KB</span>
+          <button class="rmfile" data-name="${esc(f.name)}"
+                  style="padding:2px 9px">Remove</button>
+        </div>`).join("")
+    : `<div class="sec">No ranking files yet — import one above.</div>`;
+  document.querySelectorAll(".rmfile").forEach(b=>b.onclick=async()=>{
+    if(!confirm(`Remove ${b.dataset.name}? This deletes the file.`)) return;
+    b.textContent="removing…";
+    const r=await fetch("/api/sources/files/"+encodeURIComponent(b.dataset.name),
+                        {method:"DELETE"});
+    const j=await r.json();
+    if(!r.ok){ toast("Error: "+(j.detail||"").slice(0,120)); return; }
+    toast(`removed — rebuilt ${(j.rebuilt||[]).length} board(s)`);
+    renderFiles(); refreshSources();
+  });
+}
+
+async function refreshSources(){
+  renderSources(await (await fetch("/api/sources")).json());
+}
+
+$("#importGo").onclick = async () => {
+  const f=$("#fileIn").files[0];
+  if(!f){ toast("choose a .csv first"); return; }
+  $("#importMsg").textContent="reading…"; $("#mapBox").style.display="none";
+  const fd=new FormData(); fd.append("file", f);
+  const r=await fetch("/api/sources/upload",{method:"POST",body:fd});
+  const j=await r.json();
+  if(!r.ok){ $("#importMsg").textContent=""; toast("Error: "+(j.detail||"").slice(0,150)); return; }
+  if(j.needs_mapping){
+    PENDING_FILE=f;
+    $("#importMsg").innerHTML=`<span class="warn">unrecognised format — map the columns below</span>`;
+    const opts=c=>`<option value="">—</option>`+
+      j.columns.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");
+    $("#mapFields").innerHTML=["rank","name","position","team","tier","bye"].map(k=>`
+      <label class="sec">${k}${(k==="rank"||k==="name")?" *":""}<br>
+        <select id="map_${k}" style="min-width:150px">${opts(k)}</select></label>`).join("");
+    // Pre-select obvious matches so the common case is one click.
+    const guess={rank:/^(rk|rank|#|overall)/i,name:/(player|name)/i,position:/^(pos|position)/i,
+                 team:/^(team|tm|nfl)/i,tier:/tier/i,bye:/bye/i};
+    for(const [k,re_] of Object.entries(guess)){
+      const hit=j.columns.find(c=>re_.test(c));
+      if(hit) $("#map_"+k).value=hit;
+    }
+    $("#mapPreview").innerHTML=`<b>${esc(j.name)}</b> — first rows:<br>`
+      + `<code>${esc(j.columns.join(" | "))}</code><br>`
+      + (j.sample||[]).map(r=>`<code>${esc(r.join(" | "))}</code>`).join("<br>");
+    $("#mapBox").style.display="block";
+    return;
+  }
+  $("#importMsg").innerHTML=`imported <b>${esc(j.label||j.saved)}</b>`
+    + (j.players?` — ${j.players} players`:"") + `, rebuilt ${(j.rebuilt||[]).length} board(s)`;
+  toast(`imported ${j.label||j.saved}`);
+  renderFiles(); refreshSources();
+};
+
+$("#mapGo").onclick = async () => {
+  if(!PENDING_FILE){ toast("choose a file first"); return; }
+  const m={};
+  ["rank","name","position","team","tier","bye"].forEach(k=>{
+    const v=$("#map_"+k).value; if(v) m[k]=v;
+  });
+  if(!m.rank||!m.name){ toast("rank and player name are required"); return; }
+  const fd=new FormData();
+  fd.append("file", PENDING_FILE);
+  fd.append("mapping", JSON.stringify(m));
+  fd.append("label", $("#mapLabel").value.trim());
+  const r=await fetch("/api/sources/upload/mapped",{method:"POST",body:fd});
+  const j=await r.json();
+  if(!r.ok){ toast("Error: "+(j.detail||"").slice(0,150)); return; }
+  $("#mapBox").style.display="none"; PENDING_FILE=null;
+  $("#importMsg").innerHTML=`imported <b>${esc(j.label)}</b> — ${j.players} players`
+    + (j.skipped?`, ${j.skipped} row(s) skipped (no rank or name)`:"");
+  toast(`imported ${j.label}`);
+  renderFiles(); refreshSources();
+};
+
+function renderSources(d){
+  $("#srcHow").innerHTML =
+    `Sources are files in <b>${esc(d.upload_dir||"Uploaded-Rankings/")}</b> on your machine. `
+    + `Drop an export in, then <button id="srcReload" style="padding:2px 9px">Reload sources</button> `
+    + `to rebuild the boards without restarting.<br>`
+    + `<span class="sec">Recognised: ${esc((d.formats||[]).join(" · "))}. `
+    + `An unrecognised file raises an error rather than parsing to zero rows — a silent `
+    + `empty parse looks identical to "no file present".</span>`;
+  const rb=$("#srcReload");
+  if(rb) rb.onclick = async () => {
+    rb.textContent="reloading…";
+    const j=await (await fetch("/api/sources/reload",{method:"POST"})).json();
+    renderSources(j);
+    toast(`rebuilt ${(j.rebuilt||[]).length} board(s) from disk`);
+  };
+  $("#srcList").innerHTML = (d.items||[]).map(i=>`
+    <div class="srow">
+      <span class="k">${esc(i.kind)}</span>
+      <span class="n">${esc(i.name)}</span>
+      <span class="d" title="${esc(i.detail)}">${esc(i.detail)}</span>
+      <span class="a ${i.stale?"warn":""}">${i.age_days!=null?i.age_days+"d":""}</span>
+    </div>`).join("");
+  $("#srcUnscored").innerHTML = (d.unscored||[]).length
+    ? `<b>${d.unscored.length} league rules this projection feed cannot score</b> — reported, never treated as zero: `
+      + d.unscored.map(esc).join(", ")
+    : "";
+}
+
+let LAST_STATE={};
+function render(s){
+  LAST_STATE=s;
+  if(s.leagues && s.leagues.length!==LEAGUES.length){
+    const keep=$("#league").value;
+    LEAGUES=s.leagues;
+    $("#league").innerHTML=s.leagues.map(l=>`<option value="${l.slug}">${esc(l.name)}</option>`).join("");
+    if(keep && s.leagues.some(l=>l.slug===keep)) $("#league").value=keep;
+    else { const f=s.leagues[0]; if(f&&f.slot) $("#slot").value=f.slot; }
+    renderMyLeagues();
+  }
+  $("#status").textContent=s.note||"";
+
+  // Banners: an override contradicts the platform, and a stale export silently ages.
+  // Both must be loud, because the numbers themselves look identical either way.
+  let b="";
+  if(s.banner) b+=`<div class="note bad">${esc(s.banner)}</div>`;
+  if(s.hand_entered) b+=`<div class="note warn">${esc(s.hand_entered)}</div>`;
+  if(s.collision_warning)
+    b+=`<div class="note bad">${esc(s.collision_warning)}</div>`;
+  if(s.stale_warning){
+    const hard = s.stale_warning.startsWith("WARNING");
+    b+=`<div class="note ${hard?"warn":""}">${esc(s.stale_warning)}</div>`;
+  }
+  if(s.unmatched&&s.unmatched.length)
+    b+=`<div class="note warn">Unmatched from the feed: ${s.unmatched.map(esc).join(", ")}</div>`;
+  $("#banners").innerHTML=b;
+
+  if(s.mode==="idle"){
+    $("#cLeague").textContent="Draft Board";
+    ["cSlot","cMode","cPicks"].forEach(id=>$("#"+id).textContent="—");
+    $("#clock").textContent="Ready"; $("#sub").textContent="pick a league and start";
+    $("#setup").classList.add("open");
+    // Clear the board rather than leaving the last session's players on screen. A page
+    // that says "Ready" above a full board of stale names is worse than an empty one.
+    $("#needs").innerHTML="";
+    $("#sugs").innerHTML=`<div class="empty">no session yet</div>`;
+    $("#avail").innerHTML=`<tr><td colspan="10" class="empty">—</td></tr>`;
+    $("#vona").innerHTML=`<tr><td class="empty">—</td></tr>`;
+    $("#tiers").innerHTML=""; $("#runs").innerHTML="";
+    $("#fliers").innerHTML=`<div class="empty">appears once your starters are set</div>`;
+    $("#mine").innerHTML=`<tr><td class="empty">no picks yet</td></tr>`;
+    $("#recent").innerHTML=`<tr><td class="empty">—</td></tr>`;
+    $("#ltot").textContent="";
+    return;
+  }
+  // Setup stays open during PREP and collapses only once picks are landing. Before that
+  // you are switching leagues and slots constantly, and hiding the switcher behind a
+  // button made it effectively undiscoverable.
+  if(!SETUP_TOUCHED){
+    const live = (s.recent||[]).length > 0;
+    $("#setup").classList.toggle("open", !live);
+  }
+  const lg=LEAGUES.find(x=>x.slug===s.league);
+  $("#cLeague").textContent=lg?lg.name:s.league;
+  $("#cSlot").textContent="slot "+s.slot;
+  $("#cMode").textContent=s.mode==="sleeper"?"Sleeper live":"Copy mode";
+  $("#cPicks").textContent=`pick ${s.pick} / ${s.total_picks}`;
+  if(s.league) $("#league").value=s.league;
+  if(s.slot) $("#slot").value=s.slot;
+  if(s.mode==="espn"&&MODE!=="espn") setMode("espn");
+
+  const mine=s.is_my_turn;
+  $("#hero").className="hero"+(mine?" mine":"");
+  $("#clock").textContent = mine ? "YOUR PICK" : (s.next_pick?`Pick ${s.pick}`:"Draft complete");
+  $("#sub").textContent = mine
+    ? `pick ${s.pick} · ${s.my_players.length} rostered`
+    : (s.next_pick?`your next pick is ${s.next_pick} — ${s.picks_until} away`:"all picks in");
+  const needs=Object.entries(s.needs||{});
+  $("#needs").innerHTML = needs.length
+    ? needs.map(([k,v])=>`<span class="chip need">${esc(k)}${v>1?" ×"+v:""}</span>`).join("")
+    : `<span class="chip ok">lineup full</span>`;
+
+  const sg=s.suggestions||[];
+  $("#sugs").innerHTML = sg.length ? `
+    <div class="top">
+      <div class="rank">1</div>
+      <div class="body">
+        <div class="nm">${esc(sg[0].name)} <span class="pos ${sg[0].pos}">${sg[0].pos}</span></div>
+        <div class="why">${esc(sg[0].reason||"")}</div>
+        <div class="sec" style="font-size:12px;margin-top:3px">${rankLine(sg[0])}</div>
+      </div>
+      <div class="nums">
+        <span><span class="sec">VOR</span> <b>${f1(sg[0].vor)}</b></span>
+        ${sg[0].upside!=null?`<span><span class="sec">UP</span> <b class="up">${f1(sg[0].upside)}</b></span>`:""}
+      </div>
+    </div>
+    <div style="margin-top:8px">` + sg.slice(1).map((x,i)=>`
+      <div class="alt">
+        <span class="n">${i+2}</span>
+        <span class="nm">${esc(x.name)}</span>
+        <span class="pos ${x.pos}">${x.pos}</span>
+        <span class="num sec" style="width:58px">${f1(x.vor)}</span>
+        <span class="sec" style="width:132px;font-size:11.5px">${rankLine(x)}</span>
+        ${x.upside!=null?`<span class="up num" style="width:44px">${f1(x.upside)}</span>`:`<span style="width:44px"></span>`}
+        <span class="why">${esc(x.reason||"")}</span>
+      </div>`).join("") + `</div>`
+    : `<div class="empty">nothing suggested</div>`;
+
+  // One rank column per source, rebuilt only when the source list changes.
+  const srcKey=(s.rank_sources||[]).join("|");
+  if($("#availHead").dataset.key!==srcKey+"|"+SORT){
+    $("#availHead").dataset.key=srcKey+"|"+SORT;
+    RANK_SRC=s.rank_sources||[];
+    const th=(key,label,w,title)=>
+      `<th class="num sortable${SORT===key?" sorted":""}" style="width:${w}px"`
+      + ` data-sort="${esc(key)}" title="${esc(title||("sort by "+label))}">${esc(label)}</th>`;
+    $("#availHead").innerHTML=
+      `<th style="width:34px"></th><th>Player</th>`
+      + th("vor","VOR",64)
+      + RANK_SRC.map(n=>th("src:"+n, shortSrc(n), 52, n)).join("")
+      + (RANK_SRC.length>1?th("spread","SPRD",48,"rank spread between sources — a big gap is a reason to look twice"):"")
+      + th("adp","ADP",52) + th("tier","Tier",46) + th("bye","Bye",46)
+      + th("injury","Inj",50) + th("cv","CV",50) + th("upside","Up",50)
+      + `<th style="width:140px">Notes</th>`;
+    document.querySelectorAll("#availHead th.sortable").forEach(h=>
+      h.onclick=()=>setSort(h.dataset.sort));
+  }
+
+  // The "he's still there?" panel. Positive edge = that position has been under-drafted,
+  // so the ladder is better than this pick slot normally buys.
+  const pe=(s.pos_edge||[]).filter(e=>e.edge>=2);
+  const dn=(s.pos_edge||[]).filter(e=>e.edge<=-4);
+  const fl=s.falling||[];
+  $("#valueCard").style.display = (pe.length||fl.length||dn.length) ? "" : "none";
+  $("#posEdge").innerHTML = [
+    ...pe.map(e=>`<div class="sug" style="border-left-color:var(--hot);margin-bottom:5px">
+        <span class="pos ${e.pos}">${e.pos}</span>
+        <span class="nm">${e.pos}${e.actual_rank} is still here</span>
+        <span class="why">${esc(e.best)} — this slot usually buys ${e.pos}${e.expected_rank}</span>
+        <span class="val up num">+${e.edge}</span></div>`),
+    ...dn.map(e=>`<div class="alt" style="opacity:.75">
+        <span class="pos ${e.pos}">${e.pos}</span>
+        <span class="why">picked clean — best left is ${e.pos}${e.actual_rank},
+          normally ${e.pos}${e.expected_rank}</span>
+        <span class="val num bad">${e.edge}</span></div>`)
+  ].join("");
+  $("#falling").innerHTML = fl.length
+    ? `<div class="sec" style="margin-bottom:4px">slipped past ADP:</div>` + fl.map(f=>`
+        <div class="alt">
+          <span class="pos ${f.pos}">${f.pos}</span>
+          <span class="nm">${esc(f.name)}</span>
+          <span class="num sec" style="width:52px">adp ${f.adp}</span>
+          <span class="up num" style="width:44px">+${f.slip}</span>
+          <span class="why">${esc(Object.entries(f.ranks||{}).map(([k,v])=>shortSrc(k)+" "+v).join(" · "))}</span>
+        </div>`).join("")
+    : "";
+
+  LAST_AVAIL=s.available||[];
+  $("#avail").innerHTML=sortAvail(LAST_AVAIL).map(p=>{
+    const n=[p.flag,p.rookie?"rookie":(p.age&&p.age<=23?"age "+p.age:"")].filter(Boolean).join(" · ");
+    return `<tr>
+      <td><span class="pos ${p.pos}">${p.pos}</span></td>
+      <td><span class="nm">${esc(p.name)}</span><span class="tm">${esc(p.team||"")}</span></td>
+      <td class="num ${p.vor>=0?"good":"bad"}" style="font-weight:650">${f1(p.vor)}</td>
+      ${RANK_SRC.map(n=>`<td class="num sec">${(p.ranks||{})[n]??"—"}</td>`).join("")}
+      ${RANK_SRC.length>1?`<td class="num ${p.spread>=25?"up":"sec"}">${p.spread??"—"}</td>`:""}
+      <td class="num sec">${p.adp??"—"}</td>
+      <td class="num sec">${p.tier??"—"}</td>
+      <td class="num sec">${p.bye??"—"}</td>
+      <td class="num ${p.injury>=70?"bad":"sec"}">${p.injury!=null?p.injury+"%":"—"}</td>
+      <td class="num sec">${p.cv!=null?p.cv+"%":"—"}</td>
+      <td class="num up">${p.upside!=null?Math.round(p.upside):""}</td>
+      <td class="sec">${esc(n)}</td></tr>`;
+  }).join("") || `<tr><td colspan="10" class="empty">—</td></tr>`;
+
+  $("#vona").innerHTML=(s.vona||[]).map(v=>`
+    <tr><td style="width:40px"><span class="pos ${v.pos}">${v.pos}</span></td>
+        <td><span class="nm">${esc(v.now)}</span>
+            <div class="sec" style="font-size:11.5px">${
+              v.later===v.now ? "survives to your next pick"
+                              : "→ "+esc(v.later||"gone")}</div></td>
+        <td class="num ${Math.abs(v.cost)>=25?"bad":"sec"}" style="width:58px">
+            ${Math.abs(v.cost)<0.05?"—":f1(-Math.abs(v.cost))}</td></tr>`).join("")
+    || `<tr><td class="empty">—</td></tr>`;
+
+  $("#tiers").innerHTML=Object.entries(s.tiers||{}).map(([p,[t,l]])=>
+    `<span class="chip ${l<=2?"hot":""}">${p} · ${l} left in T${t}</span>`).join("");
+  $("#runs").innerHTML=Object.entries(s.runs||{}).filter(([,n])=>n>=2).map(([p,n])=>
+    `<span class="chip ${n>=4?"hot":"need"}">${p} run ×${n}</span>`).join("");
+
+  $("#fliers").innerHTML=(s.fliers||[]).length
+    ? `<table><tbody>`+s.fliers.map(x=>`
+        <tr><td style="width:40px"><span class="pos ${x.pos}">${x.pos}</span></td>
+            <td><span class="nm">${esc(x.name)}</span>
+                <div class="sec" style="font-size:11.5px">adp ${x.adp??"—"}</div></td>
+            <td class="num up" style="width:44px">${Math.round(x.upside)}</td></tr>`).join("")
+      +`</tbody></table>`
+    : `<div class="empty">appears once your starters are set</div>`;
+
+  $("#ltot").textContent=s.lineup_total?`· ${f1(s.lineup_total)} proj`:"";
+  $("#mine").innerHTML=(s.my_players||[]).map(p=>`
+    <tr><td style="width:40px"><span class="pos ${p.pos}">${p.pos}</span></td>
+        <td class="nm">${esc(p.name)}</td>
+        <td class="num sec" style="width:56px">${f1(p.points)}</td>
+        <td class="num sec" style="width:52px">bye ${p.bye??"—"}</td></tr>`).join("")
+    || `<tr><td class="empty">no picks yet</td></tr>`;
+
+  $("#recent").innerHTML=(s.recent||[]).slice().reverse().map(r=>`
+    <tr><td class="num sec" style="width:34px">${r.pick}</td>
+        <td style="width:40px"><span class="pos ${r.pos}">${r.pos}</span></td>
+        <td class="nm">${esc(r.name)}</td></tr>`).join("")
+    || `<tr><td class="empty">—</td></tr>`;
+
+  if(SRC_OPEN) fetch("/api/sources").then(r=>r.json()).then(renderSources);
+}
+
+// A frozen board is the dangerous failure here: it looks exactly like a working one.
+// The server sends a keepalive every 20s, so silence past ~45s means the stream is dead
+// even though the page still shows plausible numbers. Say so, and reconnect.
+let ES=null, LAST_MSG=Date.now(), BACKOFF=1000;
+
+function setLive(state){
+  const el=$("#live");
+  if(state==="live"){ el.className="chip ok"; el.textContent="● live"; }
+  else if(state==="retry"){ el.className="chip need"; el.textContent="○ reconnecting"; }
+  else { el.className="chip hot"; el.textContent="✕ STALE — not updating"; }
+}
+
+function connect(){
+  if(ES) try{ ES.close(); }catch(_){}
+  ES=new EventSource("/api/events");
+  ES.onopen=()=>{ BACKOFF=1000; LAST_MSG=Date.now(); setLive("live"); };
+  ES.onmessage=e=>{
+    LAST_MSG=Date.now(); setLive("live");
+    const d=JSON.parse(e.data);
+    if(d && d.type==="ping") return;   // liveness only — nothing to redraw
+    render(d);
+  };
+  ES.onerror=()=>{
+    setLive("retry");
+    // EventSource retries on its own, but a server that went away mid-stream can leave
+    // it wedged. Rebuild the connection with backoff rather than trusting that.
+    try{ ES.close(); }catch(_){}
+    setTimeout(connect, BACKOFF);
+    BACKOFF=Math.min(BACKOFF*2, 15000);
+  };
+}
+setInterval(()=>{
+  const quiet=Date.now()-LAST_MSG;
+  if(quiet>45000){ setLive("dead"); if(quiet>60000) connect(); }
+}, 5000);
+connect();
+fetch("/api/state").then(r=>r.json()).then(render);
+</script>
+</body>
+</html>

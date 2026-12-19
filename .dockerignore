@@ -1,0 +1,14 @@
+# The image only needs src/, leagues/ and requirements.txt. Everything else is either
+# mounted at runtime, secret, or huge — and the whole context is sent to the daemon.
+.venv/
+.cache/
+.git/
+.env
+__pycache__/
+**/__pycache__/
+*.pyc
+Uploaded-Rankings/
+Other-Resources/
+docs/
+leagues/snapshots/
+*.md

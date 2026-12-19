@@ -1,0 +1,28 @@
+{
+  "_comment": "Copy the entries you need into leagues/leagues.json and edit them. The key (\"my-sleeper-league\") is the slug every command takes. See leagues/README.md.",
+
+  "my-sleeper-league": {
+    "name": "My Sleeper League",
+    "platform": "sleeper",
+    "league_id": "PASTE_THE_LONG_NUMBER_FROM_YOUR_LEAGUE_URL",
+    "my_username": "your_sleeper_username",
+    "file": "leagues/my-sleeper-league.md",
+    "draft_slot": 5,
+    "payout": "top 3 paid"
+  },
+
+  "my-espn-league": {
+    "name": "My ESPN League",
+    "platform": "espn",
+    "my_team_name": "Your Exact ESPN Team Name",
+    "file": "leagues/my-espn-league.md",
+    "teams": 10,
+    "draft_rounds": 16,
+    "draft_slot": 2,
+    "roster_positions": ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "DEF", "K",
+                         "BN", "BN", "BN", "BN", "BN", "BN", "BN"],
+    "playoff_weeks": [15, 16, 17, 18],
+    "regular_season_matchups": 14,
+    "payout": "top 2 paid"
+  }
+}

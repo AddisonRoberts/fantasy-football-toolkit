@@ -1,0 +1,40 @@
+#!/bin/bash
+# Draft board from the ESPN picks feed on your clipboard.
+#
+#   ./board             one-shot, League C
+#   ./board -w          WATCH: re-renders every time you copy. No typing at all.
+#   ./board league-a        one-shot, League A
+#   ./board -w league-a 20  watch League A, 20 rows
+#
+# Stateless: copy the WHOLE feed every time; it recomputes from scratch.
+set -uo pipefail
+cd "$(dirname "$0")"
+
+WATCH=0
+if [[ "${1:-}" == "-w" || "${1:-}" == "--watch" ]]; then WATCH=1; shift; fi
+LEAGUE="${1:-league-c}"
+TOP="${2:-10}"
+
+render() {
+  pbpaste > /tmp/draft-feed.txt
+  PYTHONPATH=src .venv/bin/python -m scoring live "$LEAGUE" \
+      --feed /tmp/draft-feed.txt --top "$TOP" 2>&1
+}
+
+if [[ $WATCH -eq 0 ]]; then render; exit $?; fi
+
+echo "WATCHING clipboard for $LEAGUE — copy the picks feed and this updates itself."
+echo "Ctrl-C to stop."
+last=""
+while true; do
+  cur=$(pbpaste 2>/dev/null | md5)
+  if [[ "$cur" != "$last" ]]; then
+    last="$cur"
+    out=$(render)
+    clear
+    echo "$out"
+    echo
+    echo "— watching clipboard ($(date +%H:%M:%S)) — copy the feed again to refresh —"
+  fi
+  sleep 1
+done

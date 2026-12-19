@@ -1,0 +1,38 @@
+#!/bin/bash
+# Host-side clipboard watcher for the containerised draft board.
+#
+#   ./clipwatch            watch, push to http://localhost:8080
+#   ./clipwatch 9000       ...on another port
+#
+# WHY THIS LIVES ON THE HOST: a container cannot read the host clipboard. That is a
+# security boundary, not a Docker quirk to defeat. So the watcher stays out here and
+# PUSHES to the container, which preserves the zero-keystroke flow: copy the ESPN feed,
+# the board updates. Nothing to type, nothing to switch to.
+#
+# The browser also accepts a plain Cmd-V, so the app works with this not running.
+set -uo pipefail
+PORT="${1:-8080}"
+URL="http://localhost:${PORT}/api/feed"
+
+if ! command -v pbpaste >/dev/null; then
+  echo "pbpaste not found — this watcher is macOS only." >&2; exit 1
+fi
+until curl -fsS "http://localhost:${PORT}/api/health" >/dev/null 2>&1; do
+  echo "waiting for the board on :${PORT}…"; sleep 2
+done
+
+echo "Watching the clipboard → ${URL}"
+echo "Copy the ESPN picks feed; the board updates itself. Ctrl-C to stop."
+last=""
+while true; do
+  cur="$(pbpaste 2>/dev/null | md5)"
+  if [[ "$cur" != "$last" ]]; then
+    last="$cur"
+    resp=$(pbpaste | curl -fsS -X POST --data-binary @- "$URL" 2>/dev/null)
+    case "$resp" in
+      *'"ok":true'*) echo "$(date +%H:%M:%S)  pushed — $resp" ;;
+      *)             : ;;   # not a picks feed; stay quiet, this fires on every copy
+    esac
+  fi
+  sleep 1
+done

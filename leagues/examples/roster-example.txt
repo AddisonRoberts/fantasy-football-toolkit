@@ -1,0 +1,13 @@
+# ESPN roster for one league. ESPN has no public API, so this file IS your roster.
+# Save it as leagues/rosters/<slug>.txt (same slug as in leagues.json).
+# One player per line, exactly as ESPN spells him. Defenses by team: "Cleveland Browns".
+# Edit it after EVERY add or drop, and only once the move has processed: a waiver claim
+# that is still pending is not a move. Every board prints this file's age.
+#
+# Log your moves here as comments, so the history travels with the roster:
+#   2026-10-14: ADDED Tyler Shough (QB) for the week-6 bye; DROPPED Deebo Samuel (Out).
+Joe Burrow
+Bijan Robinson
+Justin Jefferson
+Trey McBride
+Cleveland Browns

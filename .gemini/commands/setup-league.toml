@@ -1,0 +1,20 @@
+description = "Add a Sleeper or ESPN league to this toolkit, step by step."
+prompt = """
+Help me add a fantasy league to this toolkit. Follow leagues/README.md exactly, and
+AGENTS.md's rules throughout. Never copy a setting from another league.
+
+Ask me which platform it's on first.
+
+- Sleeper: ask for the league URL and my Sleeper username. Add the entry to
+  leagues/leagues.json, run `./ff sleeper summary <slug>`, write leagues/<slug>.md from
+  leagues/_template.md using that output, then run `./ff sleeper sync`.
+- ESPN or anything else: ask me for screenshots or pasted text of every scoring and roster
+  settings screen. Write leagues/<slug>.md, translate the scoring into
+  leagues/scoring/<slug>.json starting from leagues/examples/scoring-espn-example.json,
+  and add the leagues.json entry. Mark anything you can't confirm as UNKNOWN and ask.
+
+Finish by running `./ff coverage <slug>` and `./ff board <slug> --top 15`, and tell me
+which of the league's rules the projections can't score.
+
+Details I've already given: {{args}}
+"""

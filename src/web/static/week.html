@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Board</title>
+<style>
+  /* Same palette and the same rule as the draft board: monospace for NUMBERS only, so
+     columns align and the eye lands on magnitude. The hierarchy differs because the job
+     differs — there is no 60-second clock here. It is Tuesday, and the question is
+     "what changes?", so the page leads with the lineup and puts everything that would
+     change it directly underneath. */
+  :root{
+    --bg:#0d1017; --sunk:#090b11; --panel:#151a23; --raise:#1c222d; --line:#252c38;
+    --fg:#e8eef6; --mid:#9aa7b8; --dim:#6b7787;
+    --accent:#5aa2ff; --good:#42c76a; --warn:#e0a32e; --bad:#f2544b; --hot:#ff8a3d;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);
+            font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+  button,select,input{font:inherit;color:var(--fg);background:var(--raise);
+    border:1px solid var(--line);border-radius:7px;padding:7px 11px}
+  button{cursor:pointer;transition:border-color .12s,background .12s}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#06131f;font-weight:650}
+  a{color:var(--accent)}
+
+  .bar{position:sticky;top:0;z-index:20;background:rgba(13,16,23,.92);
+       backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:9px 16px}
+  .bar .in{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:1400px;margin:0 auto}
+  .crumb{font-weight:600}
+  .spacer{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;
+        font-size:12px;border:1px solid var(--line);background:var(--raise);color:var(--mid);
+        white-space:nowrap}
+  .chip.warn{border-color:#5a4a1c;background:#241d0d;color:#e8c264}
+  .chip.bad{border-color:#5c2420;background:#26100e;color:#f5867f}
+  .chip.ok{border-color:#1e4a2c;background:#0e2416;color:var(--good)}
+
+  main{max-width:1400px;margin:0 auto;padding:16px;display:grid;gap:16px;
+       grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+  @media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card+.card{margin-top:16px}
+  .card h2{margin:0 0 4px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+           color:var(--dim);font-weight:700}
+  .card .sub{color:var(--dim);font-size:12px;margin:0 0 11px}
+
+  .total{font-family:var(--mono);font-size:30px;font-weight:700;line-height:1}
+  .total small{font-size:12px;color:var(--dim);font-weight:400;font-family:var(--sans)}
+
+  table{width:100%;border-collapse:collapse}
+  th{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);
+     text-align:left;padding:0 8px 6px 0;font-weight:700;white-space:nowrap}
+  th.num{text-align:right}
+  td{padding:6px 8px 6px 0;border-top:1px solid var(--line);vertical-align:baseline}
+  tr.flip td{background:#1a1508}
+  .slot{font-family:var(--mono);font-size:11px;color:var(--mid)}
+  .pname{font-weight:600}
+  .meta{color:var(--dim);font-size:12px}
+  .up{color:var(--good)} .down{color:var(--bad)}
+  .tag{font-size:11px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);
+       color:var(--mid);white-space:nowrap}
+  .tag.flip{border-color:#5a4a1c;background:#241d0d;color:#e8c264}
+  .tag.lock{border-color:#3a3f48;background:#16191e;color:#9aa3ae}
+  .tag.close{border-color:#2a3a52;background:#101a28;color:#8fb6ea}
+  .tag.claim{border-color:#1e4a2c;background:#0e2416;color:var(--good)}
+  .tag.act{border-color:#5c2420;background:#26100e;color:#f5867f}
+  .empty{color:var(--dim);padding:10px 0}
+  .note{color:var(--dim);font-size:12px;border-top:1px solid var(--line);
+        margin-top:11px;padding-top:9px}
+  .warnbox{border:1px solid #5a4a1c;background:#241d0d;color:#e8c264;
+           border-radius:9px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+</style>
+</head>
+<body>
+
+<div class="bar"><div class="in">
+  <span class="crumb">Weekly Board</span>
+  <select id="league"></select>
+  <label class="meta">Week <input id="week" type="number" min="1" max="18" value="1" style="width:70px;min-width:0"></label>
+  <button class="primary" id="go">Load</button>
+  <button id="refresh" title="Re-pull projections and rosters">Refresh</button>
+  <span class="meta" id="weekhint"></span>
+  <span class="spacer"></span>
+  <span id="chips"></span>
+  <a href="/" class="meta">draft board →</a>
+</div></div>
+
+<main>
+  <div>
+    <div class="card">
+      <h2>Best lineup</h2>
+      <div id="total" class="total">—</div>
+      <p class="sub" id="lineupsub">Pick a league and week.</p>
+      <div id="warn"></div>
+      <table id="lineup"><tbody></tbody></table>
+      <div class="note" id="lineupnote" hidden></div>
+    </div>
+
+    <div class="card">
+      <h2>Bench</h2>
+      <table id="bench"><tbody></tbody></table>
+      <div class="warnbox" id="sidelined" hidden></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Waiver upgrades</h2>
+      <p class="sub">Free agents who out-project a starter <em>this week</em>.</p>
+      <div id="upgrades"></div>
+    </div>
+
+    <div class="card">
+      <h2>Rest-of-season stashes</h2>
+      <p class="sub">Ranked on role and ceiling, not this week's matchup.</p>
+      <div id="stashes"></div>
+    </div>
+
+    <div class="card">
+      <h2>Trade board</h2>
+      <p class="sub">Season projections, not this week — a trade is a rest-of-season bet.
+         Ranked by the <em>smaller</em> of the two gains.</p>
+      <div id="trades"></div>
+    </div>
+
+    <div class="card">
+      <h2>Injury watch</h2>
+      <p class="sub">Yours first, then rivals whose replacement is claimable.</p>
+      <div id="injuries"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => (
+  {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const f1 = n => (n === null || n === undefined) ? "—" : Number(n).toFixed(1);
+
+let LEAGUES = [];
+
+async function loadLeagues(){
+  const r = await fetch("/api/week/leagues");
+  const j = await r.json();
+  LEAGUES = j.leagues || [];
+  $("#league").innerHTML = LEAGUES.map(l =>
+    `<option value="${esc(l.slug)}">${esc(l.name)}</option>`).join("");
+  const wks = j.weeks_available || [];
+  if (wks.length){
+    $("#week").value = wks[wks.length - 1];
+    $("#weekhint").textContent = "exported: " + wks.join(", ");
+  } else {
+    $("#weekhint").innerHTML = `<span style="color:var(--warn)">no weekly exports found —
+      put the FantasyPros files in "Weekly Rankings/Week N/"</span>`;
+  }
+}
+
+function chips(d){
+  const c = [];
+  if (d.roster_age_days > 0.9)
+    c.push(`<span class="chip warn">roster file ${f1(d.roster_age_days)}d old</span>`);
+  if (d.unresolved && d.unresolved.length)
+    c.push(`<span class="chip bad">${d.unresolved.length} not projected</span>`);
+  if (d.ownership_known === false)
+    c.push(`<span class="chip warn">ownership inferred</span>`);
+  c.push(`<span class="chip ok">${d.with_matchup}/${d.scored} matchup-adjusted</span>`);
+  $("#chips").innerHTML = c.join(" ");
+}
+
+function playerCell(p){
+  if (!p) return `<td colspan="4" class="empty">— EMPTY —</td>`;
+  const m = p.matchup, cls = m > 1.02 ? "up" : (m < 0.98 ? "down" : "");
+  const st = p.status ? ` <span class="tag act">${esc(p.status)}</span>` : "";
+  return `<td><span class="pname">${esc(p.name)}</span>${st}
+      <div class="meta">${esc(p.pos)} · vs ${esc(p.opp || "?")}${p.ecr ? " · weekly " + esc(p.pos) + p.ecr : ""}</div></td>
+    <td class="num">${f1(p.proj)}</td>
+    <td class="num meta">${f1(p.base)}</td>
+    <td class="num ${cls}">&times;${m.toFixed(2)}</td>`;
+}
+
+function renderLineup(d){
+  $("#total").innerHTML = `${f1(d.total)} <small>projected · ${esc(d.league_name)} week ${d.week}</small>`;
+  $("#lineupsub").textContent =
+    `roster ${d.roster_size} via ${d.roster_source} · ${d.scored} players projected`
+    + ` · read live at ${d.pulled_at}`;
+
+  let w = "";
+  if (d.banner) w += `<div class="warnbox">${esc(d.banner)}</div>`;
+  if (d.unresolved && d.unresolved.length)
+    w += `<div class="warnbox"><b>Not projected, so excluded from the lineup:</b>
+          ${d.unresolved.map(esc).join(", ")}. Check the spelling in the roster file.</div>`;
+  if (d.roster_age_days > 0.9)
+    w += `<div class="warnbox">This roster file was last edited
+          ${f1(d.roster_age_days)} days ago. A stale file produces a confident lineup
+          for a team you no longer have — edit it after every add/drop.</div>`;
+  const lk = d.locks || {};
+  if (lk.error)
+    w += `<div class="warnbox">Could not read the NFL schedule (${esc(lk.error)}), so games
+          already played are NOT locked in this lineup. Check the app.</div>`;
+  else if ((lk.assumed_bench || []).length)
+    w += `<div class="warnbox">Kicked off: ${lk.teams.map(esc).join(", ")}. ESPN cannot
+          say where these sit, so they are assumed benched:
+          ${lk.assumed_bench.map(esc).join(", ")}. If you started one, use the CLI's
+          <code>--started</code>.</div>`;
+  $("#warn").innerHTML = w;
+
+  $("#lineup").innerHTML = `<thead><tr>
+      <th style="width:52px">Slot</th><th>Player</th>
+      <th class="num">Proj</th><th class="num">Base</th><th class="num">Matchup</th><th></th>
+    </tr></thead><tbody>` + d.slots.map(s => {
+      let tag = "";
+      if (s.locked) tag = `<span class="tag lock">locked · game kicked off</span>`;
+      else if (s.flipped) tag = `<span class="tag flip">matchup flips this</span>`;
+      else if (s.margin !== null && s.margin <= d.close_call_threshold && s.alternative)
+        tag = `<span class="tag close">coin flip · +${f1(s.margin)} over ${esc(s.alternative.name)}</span>`;
+      return `<tr class="${s.flipped ? "flip" : ""}">
+        <td class="slot">${esc(s.slot)}</td>${playerCell(s.player)}<td>${tag}</td></tr>`;
+    }).join("") + `</tbody>`;
+
+  const flips = d.slots.filter(s => s.flipped).length;
+  const close = d.slots.filter(s => s.margin !== null
+      && s.margin <= d.close_call_threshold).length;
+  const n = $("#lineupnote");
+  if (flips || close){
+    n.hidden = false;
+    n.innerHTML = `<b>Proj</b> is this league's own scoring applied to the weekly stat
+      line, then scaled by <b>Matchup</b> — FantasyPros' view of the opponent.
+      <b>Base</b> is that number before the matchup, which is matchup-blind.
+      ${close ? `<b>Coin flip</b> marks gaps inside ${d.close_call_threshold} points —
+      projection noise, so treat them as preference, not instruction. ` : ""}
+      ${flips ? `<b>Matchup flips this</b> means the league-exact number preferred
+      someone else and the matchup changed the answer.` : ""}`;
+  } else { n.hidden = true; }
+
+  $("#bench").innerHTML = `<thead><tr><th>Player</th><th class="num">Proj</th>
+      <th class="num">Base</th><th class="num">Matchup</th></tr></thead><tbody>`
+    + (d.bench.length ? d.bench.map(p => `<tr title="${p.locked ? "locked — game kicked off" : ""}">${playerCell(p)}</tr>`).join("")
+       : `<tr><td class="empty">nobody on the bench</td></tr>`) + `</tbody>`;
+
+  const out = d.sidelined || [];
+  const sn = $("#sidelined");
+  sn.hidden = !out.length;
+  if (out.length)
+    sn.innerHTML = `<b>Ruled out, held back from the lineup:</b> ` + out.map(p =>
+        `${esc(p.name)} [${esc(p.status)}] — would have projected ${f1(p.proj)}`
+      ).join(" · ") + `<br>Neither feed zeroes a player who will not play, so this is an
+      exclusion this tool makes, not one the projection made.`;
+}
+
+function renderWaivers(d){
+  let own = "";
+  if (d.ownership_known === false){
+    const a = d.activity || {};
+    own = `<div class="warnbox">This league has no API, so ownership is assembled from
+      what you export.<br>` +
+      (a.fa_rows
+        ? `<b>ESPN free-agent list: ${a.fa_rows} rows</b> (${a.fa_age_days ?? "?"}d old)
+           — <b>${a.listed_free}</b> confirmed available. That is the app's own answer.
+           It is paginated, so absence from it proves nothing.<br>`
+        : `<b>No free-agent export.</b> Print ESPN's Add Players page into
+           <code>Weekly Rankings/Week N/</code> for the strongest signal available.<br>`) +
+      (a.moves
+        ? `<b>${a.moves} transactions</b> (${a.age_days ?? "?"}d old) —
+           <b>${a.known_rostered}</b> known rostered, <b>${a.known_free}</b> known free.
+           Those are facts, not guesses.<br>`
+        : `<b>No activity log.</b> Paste ESPN's Recent Activity into
+           <code>leagues/rosters/${esc(d.league)}-activity.txt</code> to replace guesses
+           with facts.<br>`) +
+      `<b>${a.assumed_rostered ?? "?"}</b> more hidden because their ADP sits inside the
+       top ${d.presumed_drafted} — that part is still a heuristic. Verify before claiming.
+      </div>`;
+  }
+
+  const sp = d.surplus || [];
+  const spare = sp.length
+    ? `<div class="warnbox"><b>Free roster spot — you are carrying a spare streamer.</b>
+       ` + sp.map(x => `<br>Drop ${esc(x.drop.name)}, keep ${esc(x.keep.name)}
+       (${x.season_gap >= 0 ? "+" : ""}${f1(x.season_gap)} season points,
+       ${x.week_gap >= 0 ? "+" : ""}${f1(x.week_gap)} this week).`).join("")
+      + `<br>You can only start one. This is a roster spot you already own — spend it
+       before dropping anybody real.</div>`
+    : "";
+
+  $("#upgrades").innerHTML = own + spare + (
+    (d.upgrades && d.upgrades.length)
+      ? `<table><thead><tr><th class="num">Gain</th><th>Add</th><th>Over</th></tr></thead>
+         <tbody>` + d.upgrades.map(u => `<tr>
+            <td class="num up">+${f1(u.gain)}</td>
+            <td><span class="pname">${esc(u.add.name)}</span>
+                <div class="meta">${esc(u.add.pos)} → ${esc(u.slot)}
+                ${u.reasons.length ? " · " + u.reasons.map(esc).join("; ") : ""}</div></td>
+            <td class="meta">${u.over ? esc(u.over.name) : "EMPTY slot"}</td></tr>`).join("") + `</tbody></table>`
+      : `<div class="empty">Nobody available out-projects a starter this week.</div>`);
+
+  const bu = d.bench_upgrades || [];
+  $("#upgrades").innerHTML += bu.length
+    ? `<div class="meta" style="margin:11px 0 4px"><b>Bench upgrades</b> — better than
+       someone you hold, on both season value and this week</div>
+       <table><tbody>` + bu.map(b => `<tr>
+         <td class="num up">+${f1(b.season_gain)}</td>
+         <td><span class="pname">${esc(b.add.name)}</span>
+             <div class="meta">${esc(b.add.pos)} for ${esc(b.drop.name)}
+             ${b.reasons.length ? " · " + b.reasons.map(esc).join("; ") : ""}</div></td>
+         <td class="num meta">+${f1(b.week_gain)} wk</td></tr>`).join("") + `</tbody></table>`
+    : "";
+
+  $("#stashes").innerHTML = (d.stashes && d.stashes.length)
+    ? `<table><thead><tr><th>Player</th><th class="num">Season VOR</th></tr></thead><tbody>`
+      + d.stashes.map(x => `<tr>
+          <td><span class="pname">${esc(x.player.name)}</span>
+              <div class="meta">${esc(x.player.pos)}
+              ${x.reasons.length ? " · " + x.reasons.map(esc).join("; ") : ""}</div></td>
+          <td class="num">${f1(x.season_vor)}</td></tr>`).join("") + `</tbody></table>`
+    : `<div class="empty">Nothing worth a bench seat.</div>`;
+}
+
+function renderTrades(d){
+  const el = $("#trades"), tr = d.trades;
+  if (!tr){ el.innerHTML = ""; return; }
+  if (!tr.available){
+    el.innerHTML = `<div class="empty">${esc(tr.why || "unavailable")}</div>`;
+    return;
+  }
+  const sur = Object.entries(tr.my_surplus || {});
+  let h = "";
+  h += `<div class="meta" style="margin-bottom:9px">
+        <b>Your tradeable surplus:</b> ` + (sur.length
+      ? sur.map(([k, v]) => `${esc(k)} — ` + v.map(p =>
+          `${esc(p.name)} (${f1(p.points)})`).join(", ")).join(" · ")
+      : "none — everyone startable is starting") + `</div>`;
+
+  if (tr.pressure && tr.pressure.length){
+    h += `<div class="meta" style="margin-bottom:4px"><b>Under pressure — why they'd deal</b></div>`;
+    h += `<table><tbody>` + tr.pressure.map(p => `<tr>
+        <td><span class="pname">${esc(p.team)}</span>
+          <div class="meta">${p.needs.length ? "needs " + p.needs.map(esc).join(", ") + " · " : ""}${p.triggers.slice(0,2).map(esc).join("; ")}</div></td>
+        <td class="num meta">${f1(p.total)}</td></tr>`).join("") + `</tbody></table>`;
+  } else {
+    h += `<div class="warnbox">Nobody is under pressure right now — no injured starters,
+          no bye crunch, no structural hole. Without that, a fair offer gets declined.
+          Re-check after an injury.</div>`;
+  }
+
+  h += `<div class="meta" style="margin:11px 0 4px"><b>Offers that improve both teams</b></div>`;
+  h += (tr.ideas && tr.ideas.length)
+    ? tr.ideas.map(i => `<div style="border-top:1px solid var(--line);padding:7px 0">
+        <div><span class="up">you +${f1(i.my_gain)}</span>
+             <span class="meta"> / them +${f1(i.their_gain)}</span>
+             &nbsp;<span class="pname">${esc(i.partner)}</span></div>
+        <div class="meta">send ${i.give.map(p => esc(p.name) + " (" + f1(p.points) + ")").join(", ")}</div>
+        <div class="meta">get&nbsp; ${i.get.map(p => esc(p.name) + " (" + f1(p.points) + ")").join(", ")}</div>
+        ${i.reasons.length ? `<div class="meta" style="color:var(--warn)">why now: ${i.reasons.slice(0,2).map(esc).join("; ")}</div>` : ""}
+      </div>`).join("")
+    : `<div class="empty">No combination improves both teams.</div>`;
+  el.innerHTML = h;
+}
+
+function renderInjuries(d){
+  if (!d.injuries || !d.injuries.length){
+    $("#injuries").innerHTML = `<div class="empty">Nothing designated on your roster or rivals'.</div>`;
+    return;
+  }
+  const anyQ = d.injuries.some(h => !h.actionable);
+  $("#injuries").innerHTML = `<table><tbody>` + d.injuries.map(h => `<tr>
+      <td><span class="pname">${esc(h.name)}</span>
+          ${h.actionable ? `<span class="tag act">${esc(h.status)}</span>`
+                         : `<span class="tag">${esc(h.status)}</span>`}
+        <div class="meta">${esc(h.pos)} · ${esc(h.owner)}
+          ${h.replacement ? ` · ${esc(h.role)} ${esc(h.replacement.name)}` : ""}</div></td>
+      <td>${h.replacement && h.claimable ? `<span class="tag claim">claimable</span>` : ""}</td>
+    </tr>`).join("") + `</tbody></table>`
+    + (anyQ ? `<div class="note"><b>Questionable</b> is reported, not actionable — it is
+       4% of all offensive players and most of them play. Red marks Out, Doubtful, IR
+       and PUP.</div>` : "");
+}
+
+async function load(refresh){
+  const lg = $("#league").value, wk = $("#week").value;
+  const meta = LEAGUES.find(l => l.slug === lg) || {};
+  $("#total").textContent = "…";
+  $("#lineupsub").textContent = "loading projections, roster and free agents…";
+  const qs = new URLSearchParams({
+    league: lg, week: wk, username: meta.username || "",
+    waivers: "true", injuries: "true", trades: "true",
+    refresh: refresh ? "true" : "false",
+  });
+  try{
+    const r = await fetch("/api/week?" + qs);
+    if (!r.ok){
+      const t = await r.text();
+      $("#total").textContent = "—";
+      $("#lineupsub").innerHTML = `<span style="color:var(--bad)">${esc(t)}</span>`;
+      return;
+    }
+    const d = await r.json();
+    chips(d); renderLineup(d); renderWaivers(d); renderTrades(d); renderInjuries(d);
+  }catch(e){
+    $("#lineupsub").innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`;
+  }
+}
+
+$("#go").onclick = () => load(false);
+$("#refresh").onclick = () => load(true);
+$("#week").addEventListener("keydown", e => { if (e.key === "Enter") load(false); });
+loadLeagues();
+</script>
+</body>
+</html>

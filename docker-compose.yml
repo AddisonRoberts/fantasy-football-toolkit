@@ -1,0 +1,21 @@
+services:
+  draftboard:
+    build: .
+    container_name: draftboard
+    ports:
+      - "8080:8080"
+    # No API keys. Every data source is either a free unauthenticated endpoint
+    # (Sleeper) or a CSV you export by hand into Uploaded-Rankings/.
+    volumes:
+      # Read-only: new exports appear without a rebuild.
+      # Writable: the app imports ranking files into here. Uploads are validated in a
+      # temp dir first, because load_source() raises on an unknown layout and is called
+      # for EVERY file -- one bad file would break every board until deleted by hand.
+      - ./Uploaded-Rankings:/app/Uploaded-Rankings
+      # Weekly FantasyPros exports, read-only: drop a new Week N folder on the host
+      # and the weekly board picks it up without a rebuild. Nothing writes here.
+      - ./Weekly Rankings:/app/Weekly Rankings:ro
+      - ./leagues:/app/leagues:ro
+      # Writable: the HTTP cache persists across restarts so startup stays fast.
+      - ./.cache:/app/.cache
+    restart: unless-stopped

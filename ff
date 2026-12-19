@@ -1,0 +1,15 @@
+#!/bin/bash
+# Short wrapper so subcommands work as typed:  ./ff draft league-c --top 60
+#
+# Exists because the real invocation is `PYTHONPATH=src .venv/bin/python -m scoring ...`,
+# which is a lot to type when you are flipping between leagues during prep.
+cd "$(dirname "$0")" || exit 1
+if [[ $# -eq 0 ]]; then
+  PYTHONPATH=src .venv/bin/python -m scoring --help
+  exit 0
+fi
+# `./ff sleeper <cmd>` reaches the other CLI (drift, sync, compare).
+if [[ "$1" == "sleeper" ]]; then
+  shift; exec env PYTHONPATH=src .venv/bin/python -m sleeper "$@"
+fi
+exec env PYTHONPATH=src .venv/bin/python -m scoring "$@"

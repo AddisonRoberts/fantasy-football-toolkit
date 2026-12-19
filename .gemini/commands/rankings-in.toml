@@ -1,0 +1,17 @@
+description = "The weekly routine: check this week's files, then set lineups for every league."
+prompt = """
+My rankings for this week are in. Week (if I gave one): {{args}}
+
+1. Work out the current NFL week if I didn't say. Check `Weekly Rankings/Week <N>/`
+   holds the seven FantasyPros position files, per docs/data-workflow.md. Tell me if any
+   are missing or duplicated.
+2. For any ESPN league, look for a pasted League Rosters file in the week folder and run
+   `./ff espn-rosters <slug> "<file>"`. Check how old leagues/rosters/<slug>.txt is.
+3. Run `./ff week <slug> --week <N> --all` for EVERY league in leagues/leagues.json,
+   one at a time. Never merge leagues into one answer.
+4. Give me one section per league (lineup table, coin flips, injuries, pickups), and a
+   to-do list ordered by deadline, earliest first.
+
+Follow AGENTS.md: name the league in each section, cite sources and data ages, and mark
+judgment separately from projections.
+"""

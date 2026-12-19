@@ -1,0 +1,17 @@
+description = "Draft board, strategy and pick plan for one league."
+prompt = """
+Draft prep for my league: {{args}}
+
+If no league slug is given, list the slugs in leagues/leagues.json and ask which one.
+Read leagues/<slug>.md and docs/draft-season.md first.
+
+Run `./ff draft <slug> --top 60`, `./ff draft <slug> --values --plan` and
+`./ff strategy <slug>`. Tell me:
+1. What draft shape this league's scoring rewards, and why (from `strategy`).
+2. Where the replacement-level cliff is at each position.
+3. The biggest gaps between ADP and this league's value, both ways.
+4. What should realistically be there at my first four picks.
+
+Cite the projection source and data ages the board prints, and how old the newest
+ranking export is. Use VOR to compare positions, never raw points.
+"""

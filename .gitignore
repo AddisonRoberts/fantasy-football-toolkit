@@ -1,0 +1,49 @@
+.env
+.env.*
+!.env.example
+
+# API response cache — never commit, may contain licensed data
+.cache/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# macOS
+.DS_Store
+
+# Editors
+.idea/
+*.swp
+
+.cache/session.json
+
+# Ranking exports and reference material — YOUR data, and some of it is paid
+# (Draft Sharks, FantasyPros). Kept on disk, never committed, never redistributed.
+# The app works without any of it; rankings add tiers and the SPRD spread.
+Uploaded-Rankings/*
+!Uploaded-Rankings/README.md
+Weekly Rankings/*
+!Weekly Rankings/README.md
+Other-Resources/*
+!Other-Resources/README.md
+Value-Based-Drafting/
+
+# Pasted ESPN league pages name every team in your league, and sometimes the people
+# behind them. They stay on your machine even if you commit your own league files.
+leagues/rosters/*-league.txt
+leagues/rosters/*-activity.txt
+leagues/rosters/*-freeagents.txt
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.heic
